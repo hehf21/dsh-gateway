@@ -1633,10 +1633,11 @@ const PILL_SCRIPT = String.raw`(function () {
       panel.style.cssText = 'position:fixed;right:14px;bottom:58px;width:320px;min-width:260px;min-height:180px;' +
         'padding:10px 12px;border-radius:12px;background:Canvas;border:1px solid rgba(127,127,127,.35);' +
         'box-shadow:0 8px 28px rgba(0,0,0,.28);color:CanvasText;z-index:2147483001;text-align:left;' +
-        'resize:both;overflow:auto'
+        'resize:both;overflow:auto;max-height:calc(100vh - 120px)'
       panel.style.display = 'none'
       stylePanel(panel)
       var savedPanel = read(PANEL_KEY)
+      if (savedPanel && savedPanel.v !== 2) savedPanel = null
       if (savedPanel) {
         if (typeof savedPanel.left === 'number') { panel.style.left = savedPanel.left + 'px'; panel.style.right = 'auto' }
         if (typeof savedPanel.top === 'number') { panel.style.top = savedPanel.top + 'px'; panel.style.bottom = 'auto' }
@@ -1646,10 +1647,19 @@ const PILL_SCRIPT = String.raw`(function () {
       var justDragged = false
       var open = function (visible) {
         panel.style.display = visible ? 'block' : 'none'
-        if (!visible || savedPanel) return
-        var panelRect = panel.getBoundingClientRect()
-        panel.style.left = Math.max(4, window.innerWidth - panelRect.width - 14) + 'px'
-        panel.style.top = '48px'
+        if (!visible) return
+        var rect = panel.getBoundingClientRect()
+        var width = Math.min(Math.max(rect.width || 320, 240), window.innerWidth - 24)
+        var left = savedPanel && typeof savedPanel.left === 'number' ? savedPanel.left : window.innerWidth - width - 16
+        var top = savedPanel && typeof savedPanel.top === 'number' ? savedPanel.top : 96
+        left = Math.max(8, Math.min(window.innerWidth - width - 8, left))
+        top = Math.max(8, Math.min(window.innerHeight - 80, top))
+        panel.style.width = width + 'px'
+        if (savedPanel && typeof savedPanel.height === 'number') {
+          panel.style.height = Math.min(Math.max(savedPanel.height, 160), window.innerHeight - 120) + 'px'
+        }
+        panel.style.left = left + 'px'
+        panel.style.top = top + 'px'
         panel.style.right = 'auto'
         panel.style.bottom = 'auto'
       }
@@ -1661,9 +1671,20 @@ const PILL_SCRIPT = String.raw`(function () {
       }
       // 供侧栏入口（client.js）调用。
       globalThis.__DSH_GATEWAY_OPEN__ = function () { open(true) }
+      var closeButton = panel.querySelector('.close')
+      if (closeButton) {
+        closeButton.style.cssText = 'position:absolute;top:6px;right:8px;cursor:pointer;opacity:.6;' +
+          'font-size:14px;line-height:1;padding:2px 5px;border-radius:6px'
+        closeButton.addEventListener('mouseenter', function () { closeButton.style.background = 'rgba(127,127,127,.18)' })
+        closeButton.addEventListener('mouseleave', function () { closeButton.style.background = 'transparent' })
+        closeButton.addEventListener('click', function (event) {
+          event.stopPropagation()
+          open(false)
+        })
+      }
       installPanelDrag(panel, function () {
         var rect = panel.getBoundingClientRect()
-        write(PANEL_KEY, { left: rect.left, top: rect.top, width: rect.width, height: rect.height })
+        write(PANEL_KEY, { left: rect.left, top: rect.top, width: rect.width, height: rect.height, v: 2 })
         savedPanel = true
       }, function () { justDragged = true })
       if (typeof ResizeObserver === 'function') {
@@ -1672,7 +1693,7 @@ const PILL_SCRIPT = String.raw`(function () {
           clearTimeout(resizeTimer)
           resizeTimer = setTimeout(function () {
             var rect = panel.getBoundingClientRect()
-            write(PANEL_KEY, { left: rect.left, top: rect.top, width: rect.width, height: rect.height })
+            write(PANEL_KEY, { left: rect.left, top: rect.top, width: rect.width, height: rect.height, v: 2 })
             savedPanel = true
           }, 300)
         })
@@ -1713,7 +1734,7 @@ const PILL_SCRIPT = String.raw`(function () {
         '<span class="ms">' + (state.target === 'gateway' ? '…' : '') + '</span>'
     var tail = '<span class="gear" title="网关设置">⚙</span></div>'
     var panel = server
-      ? '<div class="panel" hidden><div class="title">网关（服务端）</div>' +
+      ? '<div class="panel" hidden><div class="title">网关（服务端）</div><span class="close" title="关闭">✕</span>' +
         '<label class="label">主令牌</label>' +
         '<input class="token-read" readonly>' +
         '<div class="row"><button class="copy">复制令牌</button><button class="rotate">换新主令牌</button></div>' +
@@ -1722,7 +1743,7 @@ const PILL_SCRIPT = String.raw`(function () {
         '<div class="row"><button class="add-device">生成</button><span class="msg"></span></div>' +
         '<label class="label">已授权设备</label><div class="devices"></div>' +
         '</div>'
-      : '<div class="panel" hidden><div class="title">网关设置</div>' +
+      : '<div class="panel" hidden><div class="title">网关设置</div><span class="close" title="关闭">✕</span>' +
         '<div class="mode-line"></div>' +
         '<div class="row"><button class="to-local">本机</button><button class="to-gateway">网关</button></div>' +
         '<label class="label">本机网关（给别的电脑用）</label>' +
@@ -1739,7 +1760,6 @@ const PILL_SCRIPT = String.raw`(function () {
         '<div class="row"><input class="device-name" placeholder="设备名"><button class="add-device">生成令牌</button><span class="dev-msg"></span></div>' +
         '<label class="label">收藏的主机</label><div class="hosts"></div>' +
         '<div class="row"><button class="fav">收藏当前</button><span class="fav-msg"></span></div>' +
-        '<label class="label">大小</label><input class="scale" type="range" min="0.8" max="1.5" step="0.05">' +
         '</div>'
     // 胶囊已移除：只渲染面板，由侧栏入口 / Ctrl+Shift+G 唤起。
     return panel
@@ -1762,12 +1782,6 @@ const PILL_SCRIPT = String.raw`(function () {
       if (inputs[k].className === 'scale' || inputs[k].type === 'checkbox') continue
       inputs[k].style.cssText = 'width:100%;box-sizing:border-box;padding:5px 7px;border-radius:7px;' +
         'border:1px solid rgba(127,127,127,.4);background:transparent;color:inherit;font:inherit'
-    }
-    var scaleInput = panel.querySelector('.scale')
-    if (scaleInput) scaleInput.style.cssText = 'width:100%;margin:0'
-    var rows = panel.querySelectorAll('.row')
-    for (var r = 0; r < rows.length; r += 1) {
-      rows[r].style.cssText = 'display:flex;align-items:center;gap:6px;margin-top:8px'
     }
     var buttons = panel.querySelectorAll('button')
     for (var b = 0; b < buttons.length; b += 1) {
