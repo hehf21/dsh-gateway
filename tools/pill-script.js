@@ -1,0 +1,657 @@
+(function () {
+  if (globalThis.__DSH_GATEWAY_PILL__) return
+  globalThis.__DSH_GATEWAY_PILL__ = true
+  var BASE = 'font:12px/1.4 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif'
+  var PILL_KEY = 'dsh-gateway-pill-box'
+  var PANEL_KEY = 'dsh-gateway-panel'
+  var HOSTS_KEY = 'dsh-gateway-hosts'
+  function read(key) {
+    try {
+      if (typeof localStorage === 'undefined') return null
+      return JSON.parse(localStorage.getItem(key) || 'null')
+    } catch (error) { return null }
+  }
+  function write(key, value) {
+    try {
+      if (typeof localStorage === 'undefined') return
+      localStorage.setItem(key, JSON.stringify(value))
+    } catch (error) { /* 隐私模式忽略 */ }
+  }
+  function jsonFetch(url, init) {
+    return fetch(url, init).then(function (response) {
+      return response.text().then(function (text) {
+        if (!response.ok) throw new Error(text.trim() || ('HTTP ' + response.status))
+        return text ? JSON.parse(text) : null
+      })
+    })
+  }
+
+  function mount(state) {
+    var server = state.mode === 'server'
+    var host = document.createElement('div')
+    host.id = 'dsh-gateway-pill'
+    // 固定在顶部，不再允许拖动。
+    host.style.cssText = 'position:fixed;left:-9999px;top:0;width:0;height:0;z-index:2147483000;' + BASE
+    var root = host.attachShadow({ mode: 'open' })
+    var pillBox = read(PILL_KEY)
+    if (pillBox && pillBox.v !== 2) pillBox = { scale: pillBox.scale, v: 2 }
+    if (pillBox) {
+      if (typeof pillBox.left === 'number') { host.style.left = pillBox.left + 'px'; host.style.right = 'auto' }
+      if (typeof pillBox.top === 'number') { host.style.top = pillBox.top + 'px'; host.style.bottom = 'auto' }
+    }
+    var collapsed = (read('dsh-gateway-collapsed') ?? false) === true
+    root.innerHTML = buildMarkup(state, server)
+    var wrapEl = null
+    document.body.appendChild(host)
+
+    var wrap = root.querySelector('.wrap')
+    if (wrap) wrap.style.display = 'none'
+    if (wrap) {
+      wrap.style.cssText = 'display:flex;flex-direction:row;flex-wrap:nowrap;align-items:center;gap:4px;' +
+        'padding:3px 4px;border-radius:999px;width:max-content;white-space:nowrap;position:relative;' +
+        'transform-origin:right bottom;background:rgba(127,127,127,.12);' +
+        'border:1px solid rgba(127,127,127,.28);box-shadow:0 2px 10px rgba(0,0,0,.18);color:CanvasText'
+    }
+    var applyScale = function (value) {
+      if (wrap) wrap.style.transform = 'scale(' + value + ')'
+    }
+    if (pillBox && typeof pillBox.scale === 'number') applyScale(pillBox.scale)
+
+    var handle = root.querySelector('.handle')
+    if (handle) {
+      handle.style.cssText = 'cursor:move;flex:none;opacity:.5;padding:0 3px;user-select:none;font-size:13px;line-height:16px'
+      handle.addEventListener('mousedown', function (event) {
+        event.preventDefault()
+        event.stopPropagation()
+        var rect = host.getBoundingClientRect()
+        host.style.left = rect.left + 'px'
+        host.style.top = rect.top + 'px'
+        host.style.right = 'auto'
+        var dx = event.clientX - rect.left
+        var dy = event.clientY - rect.top
+        var move = function (next) {
+          host.style.left = Math.max(0, Math.min(window.innerWidth - 40, next.clientX - dx)) + 'px'
+          host.style.top = Math.max(0, Math.min(window.innerHeight - 24, next.clientY - dy)) + 'px'
+        }
+        var up = function () {
+          document.removeEventListener('mousemove', move)
+          document.removeEventListener('mouseup', up)
+          var now = host.getBoundingClientRect()
+          var saved = read(PILL_KEY) || {}
+          saved.left = now.left
+          saved.top = now.top
+          saved.v = 2
+          write(PILL_KEY, saved)
+        }
+        document.addEventListener('mousemove', move)
+        document.addEventListener('mouseup', up)
+      })
+    }
+    var dot = root.querySelector('.dot')
+    var setDot = function (color) {
+      if (!dot) return
+      dot.style.background = color
+      dot.title = color === '#2ea043' ? '网关连接正常' : color === '#f85149' ? '连不上网关' : '本机模式'
+    }
+    if (dot) dot.style.cssText = 'width:7px;height:7px;border-radius:50%;flex:none;margin:0 4px 0 2px;transition:background .2s'
+    setDot(server || state.target === 'gateway' ? '#d29922' : '#9aa4b2')
+    wrapEl = root.querySelector('.wrap')
+    var applyCollapsed = function (value) {
+      collapsed = value
+      write('dsh-gateway-collapsed', value)
+      var kids = wrapEl !== null && typeof wrapEl.querySelectorAll === 'function'
+        ? wrapEl.querySelectorAll(':scope > :not(.dot)')
+        : []
+      for (var c = 0; c < kids.length; c += 1) kids[c].style.display = value ? 'none' : ''
+      if (wrapEl && wrapEl.style) wrapEl.style.paddingRight = value ? '0' : ''
+    }
+    if (dot && dot.style) dot.style.cursor = 'pointer'
+    if (dot && typeof dot.addEventListener === 'function') {
+      dot.addEventListener('click', function (event) { event.stopPropagation(); applyCollapsed(!collapsed) })
+    }
+    applyCollapsed(collapsed)
+    var label = root.querySelector('.label-text')
+    if (label) {
+      label.style.cssText = 'flex:none;opacity:.85;margin:0 4px 0 0'
+      if (server) label.textContent = '服务端 ' + (state.listen || '') + ' · ' + (state.clients || 0) + ' 连接'
+    }
+    var msEl = root.querySelector('.ms')
+    if (msEl) msEl.style.cssText = 'font-variant-numeric:tabular-nums;opacity:.85;flex:none;margin:0 6px 0 2px;min-width:38px;text-align:right'
+
+    var buttons = root.querySelectorAll('button')
+    for (var index = 0; index < buttons.length; index += 1) {
+      var button = buttons[index]
+      if (button.className !== '' && button.className !== 'on') continue
+      var active = button.className === 'on'
+      button.style.cssText = 'border:0;border-radius:999px;padding:4px 10px;font:inherit;cursor:pointer;' +
+        'flex:none;background:' + (active ? '#3b6ef6' : 'transparent') + ';' +
+        'color:' + (active ? '#fff' : 'inherit') + ';opacity:' + (active ? '1' : '.62')
+      button.addEventListener('click', function (event) {
+        var target = event.currentTarget
+        if (target.className === 'on') return
+        for (var j = 0; j < buttons.length; j += 1) buttons[j].disabled = true
+        jsonFetch('/_gateway/switch', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ target: target.getAttribute('data-t') })
+        }).then(function () { location.reload() }).catch(function () { location.reload() })
+      })
+    }
+
+    var panel = root.querySelector('.panel')
+    var gear = root.querySelector('.gear')
+    if (panel) {
+      if (gear) {
+        gear.style.cssText = 'cursor:pointer;flex:none;opacity:.85;padding:3px 7px;user-select:none;' +
+          'font-size:15px;line-height:16px;border-radius:999px'
+        gear.addEventListener('mouseenter', function () { gear.style.background = 'rgba(127,127,127,.18)' })
+        gear.addEventListener('mouseleave', function () { gear.style.background = 'transparent' })
+      }
+      panel.style.cssText = 'position:fixed;right:14px;bottom:58px;width:320px;min-width:260px;min-height:180px;' +
+        'padding:10px 12px;border-radius:12px;background:Canvas;border:1px solid rgba(127,127,127,.35);' +
+        'box-shadow:0 8px 28px rgba(0,0,0,.28);color:CanvasText;z-index:2147483001;text-align:left;' +
+        'resize:both;overflow:auto'
+      panel.style.display = 'none'
+      stylePanel(panel)
+      var savedPanel = read(PANEL_KEY)
+      if (savedPanel) {
+        if (typeof savedPanel.left === 'number') { panel.style.left = savedPanel.left + 'px'; panel.style.right = 'auto' }
+        if (typeof savedPanel.top === 'number') { panel.style.top = savedPanel.top + 'px'; panel.style.bottom = 'auto' }
+        if (typeof savedPanel.width === 'number') panel.style.width = savedPanel.width + 'px'
+        if (typeof savedPanel.height === 'number') panel.style.height = savedPanel.height + 'px'
+      }
+      var justDragged = false
+      var open = function (visible) {
+        panel.style.display = visible ? 'block' : 'none'
+        if (!visible || savedPanel) return
+        var panelRect = panel.getBoundingClientRect()
+        panel.style.left = Math.max(4, window.innerWidth - panelRect.width - 14) + 'px'
+        panel.style.top = '48px'
+        panel.style.right = 'auto'
+        panel.style.bottom = 'auto'
+      }
+      if (gear) {
+        gear.addEventListener('click', function (event) {
+          event.stopPropagation()
+          open(panel.style.display === 'none')
+        })
+      }
+      // 供侧栏入口（client.js）调用。
+      globalThis.__DSH_GATEWAY_OPEN__ = function () { open(true) }
+      installPanelDrag(panel, function () {
+        var rect = panel.getBoundingClientRect()
+        write(PANEL_KEY, { left: rect.left, top: rect.top, width: rect.width, height: rect.height })
+        savedPanel = true
+      }, function () { justDragged = true })
+      if (typeof ResizeObserver === 'function') {
+        var resizeTimer = 0
+        var observer = new ResizeObserver(function () {
+          clearTimeout(resizeTimer)
+          resizeTimer = setTimeout(function () {
+            var rect = panel.getBoundingClientRect()
+            write(PANEL_KEY, { left: rect.left, top: rect.top, width: rect.width, height: rect.height })
+            savedPanel = true
+          }, 300)
+        })
+        observer.observe(panel)
+      }
+      document.addEventListener('click', function (event) {
+        if (panel.style.display === 'none') return
+        if (justDragged) { justDragged = false; return }
+        var path = typeof event.composedPath === 'function' ? event.composedPath() : []
+        if (path.indexOf(host) === -1) open(false)
+      }, true)
+      document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape') open(false)
+      }, true)
+      if (server) wireServerPanel(panel, state)
+      else wireClientPanel(panel, state, applyScale, pillBox)
+    }
+
+    document.addEventListener('keydown', function (event) {
+      if (event.ctrlKey && event.shiftKey && (event.key === 'G' || event.key === 'g')) {
+        event.preventDefault()
+        var opener = globalThis.__DSH_GATEWAY_OPEN__
+        if (typeof opener === 'function') opener()
+      }
+    }, true)
+    if (server) {
+      pollServer(root, state, function (ok) { setDot(ok ? '#2ea043' : '#f85149') })
+      return
+    }
+  }
+
+  function buildMarkup(state, server) {
+    var head = '<div class="wrap"><span class="handle" title="拖动">⠿</span><span class="dot"></span>'
+    var body = server
+      ? '<span class="label-text"></span>'
+      : '<button data-t="local" class="' + (state.target === 'local' ? 'on' : '') + '">本机</button>' +
+        '<button data-t="gateway" class="' + (state.target === 'gateway' ? 'on' : '') + '">网关</button>' +
+        '<span class="ms">' + (state.target === 'gateway' ? '…' : '') + '</span>'
+    var tail = '<span class="gear" title="网关设置">⚙</span></div>'
+    var panel = server
+      ? '<div class="panel" hidden><div class="title">网关（服务端）</div>' +
+        '<label class="label">主令牌</label>' +
+        '<input class="token-read" readonly>' +
+        '<div class="row"><button class="copy">复制令牌</button><button class="rotate">换新主令牌</button></div>' +
+        '<label class="label">新建设备令牌</label>' +
+        '<input class="device-name" placeholder="设备名，例如 办公室电脑">' +
+        '<div class="row"><button class="add-device">生成</button><span class="msg"></span></div>' +
+        '<label class="label">已授权设备</label><div class="devices"></div>' +
+        '</div>'
+      : '<div class="panel" hidden><div class="title">网关设置</div>' +
+        '<div class="mode-line"></div>' +
+        '<div class="row"><button class="to-local">本机</button><button class="to-gateway">网关</button></div>' +
+        '<label class="label">本机网关（给别的电脑用）</label>' +
+        '<div class="host-info"></div>' +
+        '<label class="label">上游地址（连到哪台）</label>' +
+        '<input class="upstream" spellcheck="false" placeholder="https://dsh.example.com 或 http://10.0.0.2:8445">' +
+        '<label class="label">令牌（留空=不改）</label>' +
+        '<input class="token" type="password" spellcheck="false" placeholder="主机端 token.txt">' +
+        '<label class="label">反代认证 Authorization（可留空）</label>' +
+        '<input class="auth" spellcheck="false" placeholder="Basic xxx（nginx 前置认证时用）">' +
+        '<label class="check"><input class="tls-skip" type="checkbox"> 接受自签证书</label>' +
+        '<div class="row"><button class="save">保存并重载</button><button class="test">测试</button><button class="reconnect">重连</button><span class="msg"></span></div>' +
+        '<label class="label">本机已授权设备</label><div class="devices"></div>' +
+        '<div class="row"><input class="device-name" placeholder="设备名"><button class="add-device">生成令牌</button><span class="dev-msg"></span></div>' +
+        '<label class="label">收藏的主机</label><div class="hosts"></div>' +
+        '<div class="row"><button class="fav">收藏当前</button><span class="fav-msg"></span></div>' +
+        '<label class="label">大小</label><input class="scale" type="range" min="0.8" max="1.5" step="0.05">' +
+        '</div>'
+    // 胶囊已移除：只渲染面板，由侧栏入口 / Ctrl+Shift+G 唤起。
+    return panel
+  }
+
+  function stylePanel(panel) {
+    var title = panel.querySelector('.title')
+    if (title) {
+      title.style.cssText = 'font-weight:600;margin:-4px -6px 8px;padding:4px 6px;cursor:move;' +
+        'user-select:none;border-radius:6px;background:rgba(127,127,127,.12)'
+    }
+    var labels = panel.querySelectorAll('.label')
+    for (var i = 0; i < labels.length; i += 1) labels[i].style.cssText = 'display:block;opacity:.7;margin:6px 0 2px'
+    var checks = panel.querySelectorAll('.check')
+    for (var c = 0; c < checks.length; c += 1) {
+      checks[c].style.cssText = 'display:flex;align-items:center;gap:6px;margin:8px 0 0;opacity:.85'
+    }
+    var inputs = panel.querySelectorAll('input')
+    for (var k = 0; k < inputs.length; k += 1) {
+      if (inputs[k].className === 'scale' || inputs[k].type === 'checkbox') continue
+      inputs[k].style.cssText = 'width:100%;box-sizing:border-box;padding:5px 7px;border-radius:7px;' +
+        'border:1px solid rgba(127,127,127,.4);background:transparent;color:inherit;font:inherit'
+    }
+    var scaleInput = panel.querySelector('.scale')
+    if (scaleInput) scaleInput.style.cssText = 'width:100%;margin:0'
+    var rows = panel.querySelectorAll('.row')
+    for (var r = 0; r < rows.length; r += 1) {
+      rows[r].style.cssText = 'display:flex;align-items:center;gap:6px;margin-top:8px'
+    }
+    var buttons = panel.querySelectorAll('button')
+    for (var b = 0; b < buttons.length; b += 1) {
+      buttons[b].style.cssText = 'border:0;border-radius:7px;padding:5px 12px;font:inherit;cursor:pointer;' +
+        'background:#3b6ef6;color:#fff;flex:none'
+    }
+    var msgs = panel.querySelectorAll('.msg, .fav-msg')
+    for (var m = 0; m < msgs.length; m += 1) msgs[m].style.cssText = 'opacity:.75'
+    var devices = panel.querySelector('.devices')
+    if (devices) devices.style.cssText = 'margin-top:4px'
+    var hosts = panel.querySelector('.hosts')
+    if (hosts) hosts.style.cssText = 'margin-top:4px'
+  }
+
+  function installPanelDrag(panel, commit, markDragged) {
+    var title = panel.querySelector('.title')
+    var drag = null
+    if (title) {
+      title.addEventListener('mousedown', function (event) {
+        event.preventDefault()
+        var rect = panel.getBoundingClientRect()
+        panel.style.left = rect.left + 'px'
+        panel.style.top = rect.top + 'px'
+        panel.style.right = 'auto'
+        panel.style.bottom = 'auto'
+        drag = { dx: event.clientX - rect.left, dy: event.clientY - rect.top }
+        document.body.style.userSelect = 'none'
+      })
+    }
+    document.addEventListener('mousemove', function (event) {
+      if (!drag) return
+      panel.style.left = Math.max(4, Math.min(window.innerWidth - 80, event.clientX - drag.dx)) + 'px'
+      panel.style.top = Math.max(4, Math.min(window.innerHeight - 40, event.clientY - drag.dy)) + 'px'
+    })
+    document.addEventListener('mouseup', function () {
+      if (!drag) return
+      drag = null
+      document.body.style.userSelect = ''
+      markDragged()
+      commit()
+    })
+  }
+
+  function pollServer(root, state, onStatus) {
+    var label = root.querySelector('.label-text')
+    var refresh = function () {
+      jsonFetch('/_gateway/status', { headers: { accept: 'application/json' } })
+        .then(function (next) {
+          if (!next) return
+          state.listen = next.listen || state.listen
+          if (label) label.textContent = '服务端 ' + state.listen + ' · ' + (next.clients || 0) + ' 连接'
+          if (onStatus) onStatus(true)
+        })
+        .catch(function () { if (onStatus) onStatus(false) })
+    }
+    refresh()
+    setInterval(refresh, 5000)
+  }
+
+  function wireServerPanel(panel, state) {
+    var tokenInput = panel.querySelector('.token-read')
+    var copy = panel.querySelector('.copy')
+    var rotate = panel.querySelector('.rotate')
+    var nameInput = panel.querySelector('.device-name')
+    var addButton = panel.querySelector('.add-device')
+    var msg = panel.querySelector('.msg')
+    var list = panel.querySelector('.devices')
+    if (tokenInput) tokenInput.value = state.token || ''
+    var render = function (devices) {
+      if (!list) return
+      list.innerHTML = ''
+      if (!devices || devices.length === 0) {
+        var empty = document.createElement('div')
+        empty.textContent = '（还没有单独授权的设备）'
+        empty.style.cssText = 'opacity:.6'
+        list.appendChild(empty)
+        return
+      }
+      devices.forEach(function (device) {
+        var row = document.createElement('div')
+        row.style.cssText = 'display:flex;align-items:center;gap:8px;margin:4px 0'
+        var name = document.createElement('span')
+        name.textContent = device.name
+        name.style.cssText = 'flex:1'
+        var revoke = document.createElement('button')
+        revoke.textContent = '撤销'
+        revoke.style.cssText = 'border:0;border-radius:6px;padding:3px 8px;font:inherit;cursor:pointer;' +
+          'background:rgba(248,81,73,.15);color:#f85149'
+        revoke.addEventListener('click', function () {
+          jsonFetch('/_gateway/device/revoke', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ id: device.id })
+          }).then(function (result) { render(result.devices) }).catch(function (error) {
+            if (msg) msg.textContent = String(error.message || error)
+          })
+        })
+        row.appendChild(name)
+        row.appendChild(revoke)
+        list.appendChild(row)
+      })
+    }
+    render(state.devices || [])
+    if (copy) {
+      copy.addEventListener('click', function () {
+        var value = state.token || ''
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(value)
+          else if (tokenInput) { tokenInput.select(); document.execCommand('copy') }
+          if (msg) msg.textContent = '已复制'
+        } catch (error) { if (msg) msg.textContent = '复制失败' }
+      })
+    }
+    if (rotate) {
+      rotate.addEventListener('click', function () {
+        if (!window.confirm('换新主令牌会让所有用主令牌的客户端失效，继续？')) return
+        jsonFetch('/_gateway/token', { method: 'POST' }).then(function (result) {
+          state.token = result.token
+          if (tokenInput) tokenInput.value = result.token
+          if (msg) msg.textContent = '已换新，记得同步给客户端'
+        }).catch(function (error) { if (msg) msg.textContent = String(error.message || error) })
+      })
+    }
+    if (addButton) {
+      addButton.addEventListener('click', function () {
+        var name = (nameInput && nameInput.value || '').trim()
+        jsonFetch('/_gateway/device', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ name: name })
+        }).then(function (result) {
+          if (msg) msg.textContent = '已生成设备令牌：' + result.device.id
+          if (nameInput) nameInput.value = ''
+          jsonFetch('/_gateway/devices').then(function (all) { render(all.devices) })
+        }).catch(function (error) { if (msg) msg.textContent = String(error.message || error) })
+      })
+    }
+  }
+
+  function wireClientPanel(panel, state, applyScale, pillBox) {
+    var modeLine = panel.querySelector('.mode-line')
+    if (modeLine) {
+      modeLine.style.cssText = 'opacity:.8;margin:-2px 0 6px'
+      modeLine.textContent = state.target === 'gateway' ? ('当前：网关 → ' + (state.upstream || '')) : '当前：本机'
+    }
+    var toLocal = panel.querySelector('.to-local')
+    var toGateway = panel.querySelector('.to-gateway')
+    var switchTo = function (target) {
+      if (modeLine) modeLine.textContent = '切换中…'
+      jsonFetch('/_gateway/switch', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ target: target })
+      }).then(function () { location.reload() })
+        .catch(function (error) { if (modeLine) modeLine.textContent = String(error.message || error) })
+    }
+    if (toLocal) {
+      var activeLocal = state.target !== 'gateway'
+      toLocal.style.background = activeLocal ? '#3b6ef6' : 'rgba(127,127,127,.18)'
+      toLocal.style.color = activeLocal ? '#fff' : 'inherit'
+      if (activeLocal) toLocal.disabled = true
+      toLocal.addEventListener('click', function () { switchTo('local') })
+    }
+    if (toGateway) {
+      var activeGateway = state.target === 'gateway'
+      toGateway.style.background = activeGateway ? '#3b6ef6' : 'rgba(127,127,127,.18)'
+      toGateway.style.color = activeGateway ? '#fff' : 'inherit'
+      if (activeGateway) toGateway.disabled = true
+      toGateway.addEventListener('click', function () { switchTo('gateway') })
+    }
+    var reconnect = panel.querySelector('.reconnect')
+    if (reconnect) {
+      reconnect.addEventListener('click', function () {
+        if (modeLine) modeLine.textContent = '重连中…'
+        jsonFetch('/_gateway/reconnect', { method: 'POST' })
+          .then(function () { location.reload() })
+          .catch(function (error) { if (modeLine) modeLine.textContent = String(error.message || error) })
+      })
+    }
+    var hostInfo = panel.querySelector('.host-info')
+    if (hostInfo) {
+      hostInfo.style.cssText = 'margin:2px 0 6px;opacity:.85;display:flex;align-items:center;gap:8px;flex-wrap:wrap'
+      hostInfo.textContent = ''
+      var addr = document.createElement('span')
+      var share = state.addresses && state.addresses.length > 0 ? state.addresses.join(' / ') : (state.listen || '')
+      if (state.listenError) {
+        addr.textContent = '监听失败：' + state.listenError
+        addr.style.color = '#f85149'
+      } else {
+        addr.textContent = share === '' ? '（未监听）' : (share + ' · ' + (state.clients || 0) + ' 连接')
+      }
+      var copyButton = document.createElement('button')
+      copyButton.textContent = '复制令牌'
+      copyButton.style.cssText = 'border:0;border-radius:6px;padding:3px 8px;font:inherit;cursor:pointer;background:rgba(59,110,246,.15);color:#3b6ef6'
+      copyButton.addEventListener('click', function () {
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(state.hostToken || '')
+          copyButton.textContent = '已复制'
+        } catch (error) { copyButton.textContent = '复制失败' }
+      })
+      hostInfo.appendChild(addr)
+      hostInfo.appendChild(copyButton)
+    }
+    var upstreamInput = panel.querySelector('.upstream')
+    var tokenInput = panel.querySelector('.token')
+    var authInput = panel.querySelector('.auth')
+    var tlsSkip = panel.querySelector('.tls-skip')
+    var save = panel.querySelector('.save')
+    var test = panel.querySelector('.test')
+    var msg = panel.querySelector('.msg')
+    var hosts = panel.querySelector('.hosts')
+    var fav = panel.querySelector('.fav')
+    var favMsg = panel.querySelector('.fav-msg')
+    var scaleInput = panel.querySelector('.scale')
+    if (upstreamInput) upstreamInput.value = state.upstream || ''
+    if (authInput && state.authorization) authInput.value = state.authorization
+    if (tlsSkip) tlsSkip.checked = state.insecureTls === true
+    if (scaleInput) {
+      scaleInput.value = String((pillBox && pillBox.scale) || 1)
+      scaleInput.addEventListener('input', function () {
+        var value = parseFloat(scaleInput.value) || 1
+        applyScale(value)
+        var saved = read(PILL_KEY) || {}
+        saved.scale = value
+        write(PILL_KEY, saved)
+      })
+    }
+    var deviceList = panel.querySelector('.devices')
+    var deviceName = panel.querySelector('.device-name')
+    var addDevice = panel.querySelector('.add-device')
+    var devMsg = panel.querySelector('.dev-msg')
+    var renderDevices = function (devices) {
+      if (!deviceList) return
+      deviceList.textContent = ''
+      if (!devices || devices.length === 0) {
+        var empty = document.createElement('div')
+        empty.textContent = '（还没有，所有客户端共用主令牌）'
+        empty.style.cssText = 'opacity:.6'
+        deviceList.appendChild(empty)
+        return
+      }
+      devices.forEach(function (device) {
+        var row = document.createElement('div')
+        row.style.cssText = 'display:flex;align-items:center;gap:8px;margin:4px 0'
+        var name = document.createElement('span')
+        name.textContent = device.name
+        name.style.cssText = 'flex:1'
+        var revoke = document.createElement('button')
+        revoke.textContent = '撤销'
+        revoke.style.cssText = 'border:0;border-radius:6px;padding:3px 8px;font:inherit;cursor:pointer;background:rgba(248,81,73,.15);color:#f85149'
+        revoke.addEventListener('click', function () {
+          jsonFetch('/_gateway/device/revoke', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: device.id }) })
+            .then(function (result) { renderDevices(result.devices) })
+            .catch(function (error) { if (devMsg) devMsg.textContent = String(error.message || error) })
+        })
+        row.appendChild(name)
+        row.appendChild(revoke)
+        deviceList.appendChild(row)
+      })
+    }
+    renderDevices(state.devices)
+    if (addDevice) {
+      addDevice.addEventListener('click', function () {
+        jsonFetch('/_gateway/device', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: (deviceName && deviceName.value || '').trim() }) })
+          .then(function () {
+            if (devMsg) devMsg.textContent = '已生成，重启桌面版后在主机端设备表里可见'
+            if (deviceName) deviceName.value = ''
+            jsonFetch('/_gateway/status', { headers: { accept: 'application/json' } }).then(function (next) { renderDevices(next && next.devices) })
+          })
+          .catch(function (error) { if (devMsg) devMsg.textContent = String(error.message || error) })
+      })
+    }
+    var renderHosts = function () {
+      if (!hosts) return
+      var saved = read(HOSTS_KEY) || []
+      hosts.innerHTML = ''
+      if (saved.length === 0) {
+        var empty = document.createElement('div')
+        empty.textContent = '（还没有收藏）'
+        empty.style.cssText = 'opacity:.6'
+        hosts.appendChild(empty)
+        return
+      }
+      saved.forEach(function (entry) {
+        var row = document.createElement('div')
+        row.style.cssText = 'display:flex;align-items:center;gap:8px;margin:4px 0'
+        var link = document.createElement('a')
+        link.textContent = entry.upstream
+        link.href = '#'
+        link.style.cssText = 'flex:1;color:#3b6ef6;text-decoration:none;overflow:hidden;text-overflow:ellipsis'
+        link.addEventListener('click', function (event) {
+          event.preventDefault()
+          if (upstreamInput) upstreamInput.value = entry.upstream
+          if (tokenInput && entry.token) tokenInput.value = entry.token
+          if (authInput && entry.authorization) authInput.value = entry.authorization
+          if (tlsSkip) tlsSkip.checked = entry.insecureTls === true
+        })
+        var remove = document.createElement('button')
+        remove.textContent = '删除'
+        remove.style.cssText = 'border:0;border-radius:6px;padding:3px 8px;font:inherit;cursor:pointer;' +
+          'background:rgba(248,81,73,.15);color:#f85149'
+        remove.addEventListener('click', function () {
+          var next = (read(HOSTS_KEY) || []).filter(function (item) { return item.upstream !== entry.upstream })
+          write(HOSTS_KEY, next)
+          renderHosts()
+        })
+        row.appendChild(link)
+        row.appendChild(remove)
+        hosts.appendChild(row)
+      })
+    }
+    renderHosts()
+    if (fav) {
+      fav.addEventListener('click', function () {
+        var upstream = (upstreamInput && upstreamInput.value || '').trim()
+        if (upstream === '') { if (favMsg) favMsg.textContent = '先填上游地址'; return }
+        var entry = {
+          upstream: upstream,
+          token: (tokenInput && tokenInput.value || '').trim(),
+          authorization: (authInput && authInput.value || '').trim(),
+          insecureTls: !!(tlsSkip && tlsSkip.checked)
+        }
+        var saved = (read(HOSTS_KEY) || []).filter(function (item) { return item.upstream !== upstream })
+        saved.push(entry)
+        write(HOSTS_KEY, saved)
+        renderHosts()
+        if (favMsg) favMsg.textContent = '已收藏'
+      })
+    }
+    if (test) {
+      test.addEventListener('click', function () {
+        if (msg) msg.textContent = '测试中…'
+        jsonFetch('/_gateway/ping', { headers: { accept: 'application/json' } })
+          .then(function (result) {
+            if (msg) msg.textContent = result && result.ok ? ('通，' + result.ms + ' ms') : '不通'
+          })
+          .catch(function (error) { if (msg) msg.textContent = String(error.message || error).slice(0, 80) })
+      })
+    }
+    if (save) {
+      save.addEventListener('click', function () {
+        var payload = { upstream: (upstreamInput && upstreamInput.value || '').trim() }
+        var typed = (tokenInput && tokenInput.value || '').trim()
+        if (typed !== '') payload.token = typed
+        var authorization = (authInput && authInput.value || '').trim()
+        if (authorization !== '') payload.authorization = authorization
+        else payload.authorization = ''
+        payload.insecureTls = !!(tlsSkip && tlsSkip.checked)
+        if (msg) msg.textContent = '保存中…'
+        jsonFetch('/_gateway/config', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(payload)
+        }).then(function () { location.reload() })
+          .catch(function (error) { if (msg) msg.textContent = String(error.message || error).slice(0, 100) })
+      })
+    }
+  }
+
+  function run() {
+    fetch('/_gateway/status', { headers: { accept: 'application/json' } })
+      .then(function (response) { return response.ok ? response.json() : null })
+      .then(function (state) {
+        if (state && (state.switchable || state.mode === 'server') && document.body) mount(state)
+      })
+      .catch(function () {})
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run)
+  else run()
+})()

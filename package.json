@@ -1,0 +1,53 @@
+{
+  "name": "dsh-gateway",
+  "version": "0.1.0",
+  "description": "Use one computer's DeepSeek Harness from another computer's DSH desktop: a token-gated gateway (server mode) plus a whole-host forwarder (client mode).",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE",
+    "client.js"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test test/proxy.test.mjs test/pill.test.mjs"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "cordis",
+    "gateway",
+    "remote",
+    "wireguard"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": []
+    }
+  },
+  "meta": {
+    "title": {
+      "en": "Remote gateway",
+      "zh": "远程网关"
+    },
+    "description": {
+      "en": "Expose this Harness as a token-gated gateway, or point this desktop at another computer's Harness.",
+      "zh": "把本机 DSH 变成带令牌的网关，或让本机桌面端连到另一台电脑的 DSH。"
+    }
+  }
+}
