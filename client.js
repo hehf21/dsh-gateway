@@ -13,7 +13,7 @@ window.__ModuleLoader__.load({
 
     /** 注入脚本暴露的打开函数名。 */
     const OPEN_GLOBAL = '__DSH_GATEWAY_OPEN__'
-    const POLL_MS = 5000
+    const POLL_MS = 10000
 
     /**
      * 读一次网关状态；网关模式下顺带量一次延迟。
@@ -67,6 +67,7 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         let alive = true
         const run = () => {
+          if (typeof document !== 'undefined' && document.hidden) return
           void readState().then((next) => { if (alive) setState(next) })
         }
         run()

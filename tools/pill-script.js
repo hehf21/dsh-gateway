@@ -272,7 +272,7 @@
         '<label class="label">反代认证 Authorization（可留空）</label>' +
         '<input class="auth" spellcheck="false" placeholder="Basic xxx（nginx 前置认证时用）">' +
         '<label class="check"><input class="tls-skip" type="checkbox"> 接受自签证书</label>' +
-        '<div class="row"><button class="save">保存并重载</button><button class="test">测试</button><button class="reconnect">重连</button><span class="msg"></span></div>' +
+        '<div class="row"><button class="save">保存</button><button class="test">测试</button><button class="reconnect">重连</button><button class="reset">复位</button><span class="msg"></span></div>' +
         '<label class="label">本机已授权设备</label><div class="devices"></div>' +
         '<div class="row"><input class="device-name" placeholder="设备名"><button class="add-device">生成令牌</button><span class="dev-msg"></span></div>' +
         '<label class="label">收藏的主机</label><div class="hosts"></div>' +
@@ -364,6 +364,13 @@
     var rotate = panel.querySelector('.rotate')
     var nameInput = panel.querySelector('.device-name')
     var addButton = panel.querySelector('.add-device')
+    var secondary = [panel.querySelector('.test'), panel.querySelector('.reconnect'), panel.querySelector('.reset'), panel.querySelector('.copy')]
+    for (var si = 0; si < secondary.length; si += 1) {
+      if (secondary[si]) {
+        secondary[si].style.background = 'rgba(127,127,127,.18)'
+        secondary[si].style.color = 'inherit'
+      }
+    }
     var msg = panel.querySelector('.msg')
     var list = panel.querySelector('.devices')
     if (tokenInput) tokenInput.value = state.token || ''
@@ -468,6 +475,20 @@
       toGateway.style.color = activeGateway ? '#fff' : 'inherit'
       if (activeGateway) toGateway.disabled = true
       toGateway.addEventListener('click', function () { switchTo('gateway') })
+    }
+    var reset = panel.querySelector('.reset')
+    if (reset) {
+      reset.addEventListener('click', function () {
+        try { localStorage.removeItem('dsh-gateway-panel') } catch (e) { /* 忽略 */ }
+        var r = panel.getBoundingClientRect()
+        panel.style.width = '320px'
+        panel.style.height = ''
+        panel.style.left = Math.max(8, window.innerWidth - 336) + 'px'
+        panel.style.top = '96px'
+        panel.style.right = 'auto'
+        panel.style.bottom = 'auto'
+        if (modeLine) modeLine.textContent = '已复位'
+      })
     }
     var reconnect = panel.querySelector('.reconnect')
     if (reconnect) {
@@ -631,11 +652,18 @@
     if (test) {
       test.addEventListener('click', function () {
         if (msg) msg.textContent = '测试中…'
-        jsonFetch('/_gateway/ping', { headers: { accept: 'application/json' } })
-          .then(function (result) {
-            if (msg) msg.textContent = result && result.ok ? ('通，' + result.ms + ' ms') : '不通'
+        jsonFetch('/_gateway/probe-url', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            upstream: (upstreamInput && upstreamInput.value || '').trim(),
+            token: (tokenInput && tokenInput.value || '').trim(),
+            authorization: (authInput && authInput.value || '').trim(),
+            insecureTls: !!(tlsSkip && tlsSkip.checked)
           })
-          .catch(function (error) { if (msg) msg.textContent = String(error.message || error).slice(0, 80) })
+        }).then(function (result) {
+          if (msg) msg.textContent = result && result.ok ? ('通，' + result.ms + ' ms') : ('不通：' + ((result && result.error) || '远端无响应'))
+        }).catch(function (error) { if (msg) msg.textContent = String(error.message || error).slice(0, 80) })
       })
     }
     if (save) {
