@@ -1,6 +1,6 @@
 {
   "name": "dsh-gateway",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Use one computer's DeepSeek Harness from another computer's DSH desktop: a token-gated gateway (server mode) plus a whole-host forwarder (client mode).",
   "type": "module",
   "license": "MIT",
