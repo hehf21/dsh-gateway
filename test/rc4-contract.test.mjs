@@ -21,6 +21,7 @@ import { join } from 'node:path'
 process.env.DSH_HOME = mkdtempSync(join(tmpdir(), 'dsh-gateway-contract-'))
 
 import { apply } from '../index.js'
+import { attachClient } from '../lib/attach.js'
 
 /** 拿一个空闲端口。 */
 async function freePort() {
@@ -246,5 +247,44 @@ test('rc4 合同：switchable 的 ping 返回远端 DSH 版本', async () => {
     await ctx.disposeAll()
     remote.server.closeAllConnections()
     await new Promise((resolve) => remote.server.close(resolve))
+  }
+})
+
+test('plugins 按 rev 分流：本机 rev 留本机、外来 rev 转上游', async () => {
+  const upstream = await listen((req, res) => {
+    if (req.url.includes('rev=serverrev')) {
+      res.writeHead(200, { 'content-type': 'text/plain' })
+      res.end('upstream-plugins')
+      return
+    }
+    res.writeHead(404)
+    res.end('nope')
+  })
+  const local = await listen((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/plain' })
+    res.end(`local ${req.url}`)
+  })
+  const cfg = { upstream: new URL(`http://127.0.0.1:${upstream.port}`), token: 'tok', insecureTls: false }
+  let detached = false
+  const detach = attachClient(cfg, local.server, undefined, { localRev: () => 'localrev' })
+  const stop = () => {
+    if (detached) return
+    detached = true
+    detach()
+  }
+  try {
+    const mine = await request(local.port, '/plugins/??x/client.js&rev=localrev')
+    assert.match(mine.body, /^local /)
+    const theirs = await request(local.port, '/plugins/??x/client.js&rev=serverrev')
+    assert.equal(theirs.body, 'upstream-plugins')
+    stop()
+    const restored = await request(local.port, '/plugins/??x/client.js&rev=serverrev')
+    assert.match(restored.body, /^local /)
+  } finally {
+    stop()
+    upstream.server.closeAllConnections()
+    local.server.closeAllConnections()
+    await new Promise((resolve) => upstream.server.close(resolve))
+    await new Promise((resolve) => local.server.close(resolve))
   }
 })

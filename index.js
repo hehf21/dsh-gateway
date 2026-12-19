@@ -22,6 +22,7 @@
 import { resolveConfig } from './lib/config.js'
 import { startServer } from './lib/server.js'
 import { attachClient, installSwitchable, waitForServer } from './lib/attach.js'
+import { currentEpoch } from './lib/upstream.js'
 
 /** 宿主半边在 Loader 里的标识。 */
 export const name = 'gateway'
@@ -64,7 +65,9 @@ export function apply(ctx, rawConfig) {
     try {
       const server = await waitForServer(ctx, abort.signal)
       if (abort.signal.aborted) return
-      detach = attachClient(cfg, server)
+      const epochState = {}
+      void currentEpoch(ctx, epochState)
+      detach = attachClient(cfg, server, undefined, { localRev: () => epochState.epoch })
     } catch (error) {
       if (!abort.signal.aborted) {
         console.error(`[dsh-gateway] client mode failed to attach: ${error.message}`)
