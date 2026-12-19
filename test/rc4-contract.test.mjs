@@ -266,7 +266,7 @@ test('plugins 按 rev 分流：本机 rev 留本机、外来 rev 转上游', asy
   })
   const cfg = { upstream: new URL(`http://127.0.0.1:${upstream.port}`), token: 'tok', insecureTls: false }
   let detached = false
-  const detach = attachClient(cfg, local.server, undefined, { localRev: () => 'localrev' })
+  const detach = attachClient(cfg, local.server, undefined, { localBundleRevs: () => new Set(['localrev']) })
   const stop = () => {
     if (detached) return
     detached = true

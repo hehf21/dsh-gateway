@@ -67,7 +67,7 @@ export function apply(ctx, rawConfig) {
       if (abort.signal.aborted) return
       const epochState = {}
       void currentEpoch(ctx, epochState)
-      detach = attachClient(cfg, server, undefined, { localRev: () => epochState.epoch })
+      detach = attachClient(cfg, server, undefined, { localBundleRevs: () => epochState.bundleRevs })
     } catch (error) {
       if (!abort.signal.aborted) {
         console.error(`[dsh-gateway] client mode failed to attach: ${error.message}`)
