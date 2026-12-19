@@ -225,9 +225,10 @@ test('rc4 合同：switchable 的 ping 返回远端 DSH 版本', async () => {
 
     const table = []
     ctx.emitInject(table)
-    assert.equal(table.length, 1)
+    assert.equal(table.length, 2)
     assert.equal(table[0].kind, 'script')
     assert.equal(table[0].placement, 'body')
+    assert.match(table[1].text, /_gateway\/epoch/)
 
     const ping = fakeResponse()
     route.handler(fakeRequest('GET', '/_gateway/ping'), ping)
@@ -235,6 +236,12 @@ test('rc4 合同：switchable 的 ping 返回远端 DSH 版本', async () => {
     const parsed = JSON.parse(ping.body)
     assert.equal(parsed.ok, true)
     assert.equal(parsed.remoteDsh, '9.9.9-test')
+
+    // epoch 端点：拿不到代次时回 null 而不是抛（假 ctx 的 webServer 不可达）。
+    const epochRes = fakeResponse()
+    route.handler(fakeRequest('GET', '/_gateway/epoch'), epochRes)
+    await waitUntil(() => epochRes.body !== '', 'epoch response')
+    assert.equal(JSON.parse(epochRes.body).epoch, null)
   } finally {
     await ctx.disposeAll()
     remote.server.closeAllConnections()

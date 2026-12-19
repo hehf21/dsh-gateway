@@ -398,10 +398,11 @@ test('switchable 模式：注入胶囊、控制面、运行时来回切', async 
     // 注入行：桌面端启动时会把这一行塞进 boot 载荷。
     const table = []
     ctx.emitInject(table)
-    assert.equal(table.length, 1)
+    assert.equal(table.length, 2)
     assert.equal(table[0].kind, 'script')
     assert.match(table[0].text, /_gateway\/switch/)
     assert.match(table[0].text, /本机/)
+    assert.match(table[1].text, /_gateway\/epoch/)
 
     // 默认是本机模式：本机服务照常应答。
     assert.equal((await request(local.port, '/api/probe')).body, 'local /api/probe')
