@@ -14,22 +14,64 @@ window.__ModuleLoader__.load({
     /** 注入脚本暴露的打开函数名。 */
     const OPEN_GLOBAL = '__DSH_GATEWAY_OPEN__'
     const POLL_MS = 10000
+    /**
+     * 单次探测的上限。
+     *
+     * [keepalive-20261115] 这里原来没有超时，是「网关 离线」挂着不走的第一原因：
+     * 隧道空闲一段时间后（设备睡眠、切网、NAT 映射老化）TCP 会变成半开，请求既
+     * 不失败也不返回，一直挂到浏览器/系统自己的超时（几十秒到两分钟）。readState()
+     * 的 Promise 不 settle，setState 就不更新，界面冻结在最后一次判定上——如果那
+     * 次正好是红点，就一直红着，只有刷新页面能把挂起的请求 abort 掉才恢复。
+     */
+    const FETCH_TIMEOUT_MS = 5000
+    /**
+     * 连续几次探不到才改判红点。
+     *
+     * [keepalive-20261115] 一次采样失败就翻红，等于把「每 10 秒一次的瞬时抖动」直接
+     * 画成「离线」。真实链路抖一次不该红，连续两次（约 20 秒）没答话才算断。
+     */
+    const FAIL_THRESHOLD = 2
+
+    /**
+     * 带超时地取一个 JSON 端点。
+     * @param {string} path - 端点路径。
+     * @returns {Promise<object|null>} 解析后的对象；非 2xx、解析失败、超时、断网一律 null。
+     */
+    async function fetchJson(path) {
+      const controller = typeof AbortController === 'function' ? new AbortController() : null
+      const timer = controller === null ? null : setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
+      try {
+        const response = await fetch(path, {
+          headers: { accept: 'application/json' },
+          cache: 'no-store',
+          ...(controller === null ? {} : { signal: controller.signal }),
+        })
+        return response.ok ? await response.json() : null
+      } catch {
+        return null
+      } finally {
+        if (timer !== null) clearTimeout(timer)
+      }
+    }
 
     /**
      * 读一次网关状态；网关模式下顺带量一次延迟。
-     * @returns {Promise<{ target?: string, ok?: boolean, ms?: number, upstream?: string }>} 状态。
+     *
+     * `attempted: false` 表示这一次根本没探到（网络层没答话）。调用方遇到它应当保留
+     * 上一次判定，而不是把它当成「离线」——原来的实现把「状态接口拿不到」直接写成
+     * `{ ok: false }`，既丢掉 target 让界面翻成「本机」，又在网关模式下凭空造红点。
+     * @param {object} previous - 上一次成功拿到的判定。
+     * @returns {Promise<{ target?: string, ok?: boolean, ms?: number, upstream?: string, attempted?: boolean }>} 状态。
      */
-    async function readState() {
-      const status = await fetch('/_gateway/status', { headers: { accept: 'application/json' } })
-        .then((response) => (response.ok ? response.json() : null))
-        .catch(() => null)
-      if (status === null) return { ok: false }
-      if (status.target !== 'gateway') return { target: 'local', ok: true }
-      const ping = await fetch('/_gateway/ping', { headers: { accept: 'application/json' } })
-        .then((response) => (response.ok ? response.json() : null))
-        .catch(() => null)
-      if (ping === null || ping.ok !== true) return { target: 'gateway', ok: false, upstream: status.upstream }
-      return { target: 'gateway', ok: true, ms: ping.ms, upstream: status.upstream }
+    async function readState(previous) {
+      const status = await fetchJson('/_gateway/status')
+      if (status === null) return { ...previous, attempted: false }
+      if (status.target !== 'gateway') return { target: 'local', ok: true, attempted: true }
+      const ping = await fetchJson('/_gateway/ping')
+      if (ping === null || ping.ok !== true) {
+        return { target: 'gateway', ok: false, upstream: status.upstream, attempted: true }
+      }
+      return { target: 'gateway', ok: true, ms: ping.ms, upstream: status.upstream, attempted: true }
     }
 
     /** 本机模式：显示器图标（自己的机器）。 */
@@ -66,15 +108,37 @@ window.__ModuleLoader__.load({
       const [state, setState] = React.useState({})
       React.useEffect(() => {
         let alive = true
+        let fails = 0
+        let last = {}
         const run = () => {
           if (typeof document !== 'undefined' && document.hidden) return
-          void readState().then((next) => { if (alive) setState(next) })
+          void readState(last).then((next) => {
+            if (!alive) return
+            const clean = next.attempted !== false && next.ok !== false
+            if (clean) {
+              fails = 0
+              last = next
+              setState(next)
+              return
+            }
+            fails += 1
+            // 只有连续失败到阈值才让界面翻红/翻灰，单次抖动保留上一次的读数。
+            if (fails >= FAIL_THRESHOLD) {
+              last = next
+              setState(next)
+            }
+          })
         }
+        // 回到前台立刻补一次：原来的实现只在 10 秒节拍上跑，切回来时卡片上挂着的是
+        // 几分钟前的旧状态，「看起来离线、等一会儿/刷一下才好」就是这么来的。
+        const onVisible = () => { run() }
         run()
         const timer = setInterval(run, POLL_MS)
+        if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible)
         return () => {
           alive = false
           clearInterval(timer)
+          if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible)
         }
       }, [])
       const gateway = state.target === 'gateway'

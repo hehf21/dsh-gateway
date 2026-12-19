@@ -4,19 +4,12 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
+import { PILL_SCRIPT } from '../lib/pill.js'
 
-/** 从 index.js 里取出 String.raw 的注入脚本正文。 */
+/** 注入脚本正文（唯一真源在 lib/pill.js）。 */
 function extractPill() {
-  const source = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
-  const marker = 'const PILL_SCRIPT = String.raw'
-  const start = source.indexOf(marker)
-  assert.notEqual(start, -1, 'PILL_SCRIPT 常量没找到')
-  const open = source.indexOf('`', start)
-  const close = source.indexOf('`', open + 1)
-  assert.notEqual(open, -1)
-  assert.notEqual(close, -1)
-  return source.slice(open + 1, close)
+  assert.equal(typeof PILL_SCRIPT, 'string')
+  return PILL_SCRIPT
 }
 
 /** 解析 root.innerHTML 里的两个按钮。 */

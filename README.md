@@ -57,14 +57,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/install.ps1 -Mode clie
 
 写在 profile 的 `cordis.patch.yml`（脚本会维护带 `# >>> dsh-gateway` 标记的那一段）：
 
+配置来源的优先级（高→低）：环境变量（`DSH_GATEWAY_*`，见 `tools/launch.ps1`）> patch 里的 config（mode 非 `off` 时）> `~/.dsh/dsh-gateway/config.json`。桌面版的某些操作会把 profile 的 `cordis.patch.yml` 整体重写，所以运行时选择（面板保存的上游、令牌）持久化在 `config.json`，模式选择记在 `switch.json`，设备令牌在 `devices.json`，主令牌在 `token.txt`。插件没有声明 Config schema：本机 profile 里没有可解析的 schemastery，静态 import 会让 Loader 和 `node --test` 双双失败，故意不加。
+
 | 字段 | 模式 | 说明 |
 |---|---|---|
 | `mode` | 都要 | `off` / `server` / `client` / `switchable`（界面里可切），默认 `off` |
 | `listenHost` | server | 监听地址，默认 `127.0.0.1`；只给 WireGuard 用就填 `192.168.1.10`，要给整个内网用填 `0.0.0.0` |
-| `listenPort` | server | 监听端口，默认 `8899` |
+| `listenPort` | server | 监听端口，默认 `18899`（`switchable` 的本机主机监听默认 `8445`） |
 | `token` | server | 网关令牌；不填则自动生成并落盘 |
 | `tls` | server | `{ cert, key }` 证书路径；不填走明文（交给 WireGuard 加密） |
-| `upstream` | client | 远端网关地址，如 `http://192.168.1.10:8899` |
+| `upstream` | client | 远端网关地址，如 `http://192.168.1.10:18899` |
 | `upstreamToken` | client | 远端网关令牌 |
 | `insecureTls` | 都要 | `true` 时接受自签证书（`https` 上游） |
 
@@ -107,9 +109,63 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\launch.ps1 -Mode statu
 
 主机端有三种带令牌的方式：请求头 `x-dsh-gateway-token`、cookie `dsh_gw`（浏览器登录后）、首次访问的 `?gw=<令牌>`（会 303 并种 cookie）。
 
-转发给本机 DSH 时，插件会把 `Host` / `Origin` 归一化成回环身份，并用 `ctx.connection.authenticatedUrl()` 换一枚 DSH 自己签发的 `dsh-auth-*` cookie。签名格式、authority 绑定、有效期全部由 DSH 决定，插件不复制实现——DSH 升级后不会因为 cookie 格式变了而失效。
+转发给本机 DSH 时，插件会把 `Host` / `Origin` 归一化成回环身份，再换一枚 DSH 自己签发的 `dsh-auth-*` cookie。签名格式、authority 绑定、有效期全部由 DSH 决定，插件不复制实现——DSH 升级后不会因为 cookie 格式变了而失效。
+
+「启动令牌」从哪来，两条路都试：
+
+- DSH 0.2.x：`ctx.connection.authenticatedUrl()` 直接给出带令牌的回环地址；
+- DSH 0.3.x：这个方法被删掉了，等价物是 `webserver/entry-url` 事件（`ctx.emit(ctx.webServer, 'webserver/entry-url', base, entries)`）给出的 `<base>/?token=<启动令牌>`，插件从 `token` 查询参数里取，再拿它请求一次根路径，从 303 响应的 `Set-Cookie` 里取 `dsh-auth-*`。
+
+两条都拿不到时只打一行 `cannot discover the DSH launch token; forwarding without an upstream cookie` —— 0.3 刚升级时就是靠这行才能定位到「不是配置坏了，是取令牌的 API 没了」。
 
 客户端发来的 cookie 一律丢弃，不向上游透传。
+
+## 页面代次守望（`autoReloadEpoch`，2026-12-13）
+
+**症状**：网关页开着的时候，桌面版重启或装了插件，插件页会整片报
+`bundle script plugins/??…&rev=… failed to load (2 attempts)`，再按依赖链级联出一大串
+`not loaded because dependency … failed`，顶上写「本页面的插件未能完成同步；服务端的启用状态保持不变」。
+点那个「重试本页面同步」没用——它重放的是页面内存里那份旧清单。
+
+**原因**：bundle 的 `rev` 是文件 `(mtime, ctime, size)` 三元组的哈希，服务端按它严格校验，
+过期一律 404。桌面每次启动、每次装卸插件都会换一代 rev；而网关的监听端口不变，
+所以远端的标签页会活过重启，手里却留着上一代的清单。
+
+**做法**：网关在 `GET /_gateway/epoch` 上报上游这一代的标识（就是外壳里 `__DSH_BOOT__.rev`），
+并把一段守望脚本随 index 注入进页面；脚本拿自己这份文档的 rev 与它比对，
+不一致就整页重载——等价于替你按一次 `Ctrl+Shift+R`。
+
+```yaml
+- id: gateway
+  name: dsh-gateway
+  config:
+    mode: server
+    listenHost: '10.0.0.2'
+    listenPort: 8445
+    autoReloadEpoch: true   # 默认 true；只在 mode: server 时注入
+```
+
+- 端点返回 `{ epoch, pid, port }`，结果缓存 8 秒；上游回 401（宿主重启过）时会丢弃旧 cookie
+  重铸一次再探。
+- 抽不到 `__DSH_BOOT__.rev` 时端点返回 `{ epoch: null }`，脚本什么也不做——宁可不动，
+  也不拿整页内容的哈希当代次（外壳里有每次请求都变的令牌，那样会一直误判成换代）。
+- 关掉守望：`autoReloadEpoch: false`，行为回到从前（换代后要人工强刷）。
+
+自测脚本：`04_开发与运维\DSH与插件\gateway-epoch-verify.mjs`（核对页面 rev 与端点上报是否一致）、
+`gateway-epoch-reload-test.mjs`（把文档伪装成旧代，验证真的会整页重载）。
+
+### 顺带修掉的炸点：`/_gateway/ping` 在 server 模式会把宿主打死
+
+2026-12-13 排查上述同步问题时踩到的：`probeUpstream()` 里那句
+`new URL('/_gateway/info', cfg.upstream)` 在 **server 模式**下 `cfg.upstream` 是 `undefined`，
+`new URL(path, undefined)` 会**同步抛** `TypeError: Invalid URL`；而调用点是请求处理器里的
+`void probeUpstream(cfg)`，异常没人接 → 宿主打印 `dsh: fatal load failure: TypeError: Invalid URL`
+然后 `exited with 1`。表现就是「聊着聊着 DSH 自己重启」，一次 `GET /_gateway/ping` 即可触发。
+
+已修三处：① `probeUpstream` 自己 try/catch 并把「没有上游」当正常结果返回；
+② `/_gateway/ping` 在 `cfg.upstream === undefined` 时直接回 `{ok:false, error:'this host has no upstream (mode: server)'}`；
+③ 三处 `handleControl(...)` 调用点全部包 try/catch（含 async 那个，避免 rejected promise 退进程）。
+回归：修完连打 `ping/info/epoch/probe` 四个端点，宿主 pid 不变。
 
 ## 安全边界
 
@@ -166,22 +222,33 @@ server {
 ## 验证
 
 ```powershell
-node --test test/proxy.test.mjs
+node --test test/proxy.test.mjs test/pill.test.mjs test/rc4-contract.test.mjs
 ```
 
-覆盖：配置校验与自环守卫、令牌三通道、Host/Origin 归一化、SSE 不缓冲、控制面、客户端接管与卸载还原、WebSocket 原始透传。
+覆盖：配置校验与自环守卫、令牌三通道、Host/Origin 归一化、SSE 不缓冲、控制面、客户端接管与卸载还原、WebSocket 原始透传；注入脚本行为（lib/pill.js 是唯一真源）；rc4 宿主合同（路由注册的 `auth:'required'`、`webserver/entry-url` 的 `{label,url,open}` 对象条目铸 cookie、index-inject 的 script/body 行、switchable ping 返回远端版本）。
 
 ## 排错
 
 - **装完没反应**：宿主插件只在启动时加载，必须完全退出桌面版再开。
-- **网关连不上**：先在主机上 `curl -H "x-dsh-gateway-token: <令牌>" http://192.168.1.10:8899/`；`ECONNREFUSED` 多半是 WireGuard 没起或 `listenHost` 写错。插件对 `EADDRNOTAVAIL`（网卡晚于 DSH 起来）会每 15 秒重试。
+- **网关连不上**：先在主机上 `curl -H "x-dsh-gateway-token: <令牌>" http://192.168.1.10:<listenPort>/`；`ECONNREFUSED` 多半是 WireGuard 没起、插件没挂上（查 profile 的 bundles 清单里还有没有 `dsh-gateway`）或 `listenHost` 写错。插件对 `EADDRNOTAVAIL`（网卡晚于 DSH 起来）会每 15 秒重试。
 - **客户端 502**：上游不可达，打开 `http://127.0.0.1:<本机端口>/_gateway/probe` 看探测结果。本机端口见 DSH 日志里的 `dsh-gateway: client mode` 那行。
 - **界面白屏或接口 401**：两端 DSH 版本差太远（客户端静态资源来自本机磁盘，远端插件 bundle 来自远端）。把两端升到同一个小版本线。
+- **升级到 DSH 0.3 之后网关口全 401**：`/_gateway/info` 照样回 200，但 `/api/*` 全部 `401 unauthorized`，客户端报 `desktop welcome: Web request failed`，严重时直接崩。根因是主机端铸不出 `dsh-auth-*` cookie——0.3 删了 `connection.authenticatedUrl()`，旧版插件在这里静默降级成「不带 cookie 转发」。主机上一发判据就定案：
+
+  ```powershell
+  $t = (Get-Content "$env:USERPROFILE\.dsh\dsh-gateway\token.txt" -Raw).Trim()
+  Invoke-WebRequest 'http://127.0.0.1:8445/api/settings/describe' -Method POST `
+    -Headers @{ 'x-dsh-gateway-token' = $t } -ContentType 'application/json' `
+    -Body '{"type":"client-request","rpcId":"v","method":"settings/describe","payload":{"args":{}}}' -UseBasicParsing
+  ```
+
+  401 就是旧代码，换掉主机端的插件目录（`index.js` + `lib/`，本仓库当前版本两条令牌路径都试）。
+- **换完插件文件不想重启桌面版**：在插件管理里把 `gateway` 关掉再打开（或对该行再点一次启用），宿主会重新 import `index.js`、`lib/` 和当前配置，8445 断开一两秒后自己回来（0.3.0-rc.1 / rc.4 实测）。重启桌面版当然也行。
 
 ## 已知限制
 
-- 只在 DSH 0.2.x 上验证过（`WebServer.server` 是私有字段，靠运行时属性访问；DSH 改名后插件会明确报 `cannot locate the local HTTP server`，不会静默半残）。
-- 没有做设备列表/逐设备撤销，只有一枚共享令牌。要多人多设备，换 `ds-harness-remote` 那套账号体系更合适。
+- 在 DSH 0.3.0-rc.1 与 0.3.0-rc.4 上都验证过（`engines.dsh` 声明 `>=0.3.0-rc.1 <0.4.0-0`；`WebServer.server` 是私有字段，靠运行时属性访问并结构扫描兜底，DSH 改名后插件会明确报 `cannot locate the local HTTP server`，不会静默半残）。0.3 的令牌入口是 `webserver/entry-url` 事件的 `{label,url,open}` 条目，插件两条路径都试。
+- 设备令牌可以生成/撤销（`devices.json`），但信任模型仍是“持有任一令牌即全权”：没有按设备分级权限。要多人多设备分权，换 `ds-harness-remote` 那套账号体系更合适。
 - 客户端模式下本机 DSH 仍在跑（空转），本机的插件（QQ 机器人、记忆等）也会启动；不想跑就在客户端那台机器上停用它们。
 
 ## License
