@@ -243,11 +243,11 @@ node --test test/proxy.test.mjs test/pill.test.mjs test/rc4-contract.test.mjs
   ```
 
   401 就是旧代码，换掉主机端的插件目录（`index.js` + `lib/`，本仓库当前版本两条令牌路径都试）。
-- **换完插件文件不想重启桌面版**：在插件管理里把 `gateway` 关掉再打开（或对该行再点一次启用），宿主会重新 import `index.js`、`lib/` 和当前配置，8445 断开一两秒后自己回来（0.3.0-rc.1 / rc.4 实测）。重启桌面版当然也行。
+- **换完插件文件不想重启桌面版**：在插件管理里把 `gateway` 关掉再打开（或对该行再点一次启用），宿主会重新 import `index.js`、`lib/` 和当前配置，8445 断开一两秒后自己回来（0.3.0-rc.1 / rc.4 / 0.4.0-alpha.1 实测）。重启桌面版当然也行。
 
 ## 已知限制
 
-- 在 DSH 0.3.0-rc.1 与 0.3.0-rc.4 上都验证过（`engines.dsh` 声明 `>=0.3.0-rc.1 <0.4.0-0`；`WebServer.server` 是私有字段，靠运行时属性访问并结构扫描兜底，DSH 改名后插件会明确报 `cannot locate the local HTTP server`，不会静默半残）。0.3 的令牌入口是 `webserver/entry-url` 事件的 `{label,url,open}` 条目，插件两条路径都试。
+- 在 DSH 0.3.0-rc.1、0.3.0-rc.4 与 0.4.0-alpha.1 上都验证过（`engines.dsh` 声明 `>=0.3.0-rc.1 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`；`WebServer.server` 是私有字段，靠运行时属性访问并结构扫描兜底，DSH 改名后插件会明确报 `cannot locate the local HTTP server`，不会静默半残）。0.3 / 0.4 的令牌入口都是 `webserver/entry-url` 事件的 `{label,url,open}` 条目，插件两条路径都试。0.4.0-alpha.1 实测：8445 监听、`/_gateway/info` 报 `dsh:0.4.0-alpha.1`、`/api/settings/describe` 经网关转发 200、外壳含 pill 与 epoch 注入、侧栏 `dsh-gateway` 槽位 active。
 - 设备令牌可以生成/撤销（`devices.json`），但信任模型仍是“持有任一令牌即全权”：没有按设备分级权限。要多人多设备分权，换 `ds-harness-remote` 那套账号体系更合适。
 - 客户端模式下本机 DSH 仍在跑（空转），本机的插件（QQ 机器人、记忆等）也会启动；不想跑就在客户端那台机器上停用它们。
 

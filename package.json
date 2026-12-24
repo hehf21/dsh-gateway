@@ -1,6 +1,6 @@
 {
   "name": "dsh-gateway",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Use one computer's DeepSeek Harness from another computer's DSH desktop: a token-gated gateway (server mode) plus a whole-host forwarder (client mode).",
   "type": "module",
   "license": "MIT",
@@ -19,7 +19,7 @@
   ],
   "engines": {
     "node": ">=20",
-    "dsh": ">=0.3.0-rc.1 <0.4.0-0"
+    "dsh": ">=0.3.0-rc.1 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0"
   },
   "scripts": {
     "test": "node --test test/proxy.test.mjs test/pill.test.mjs test/rc4-contract.test.mjs"
