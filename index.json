@@ -70,13 +70,13 @@
           "new"
         ],
         "sortKeys": {
-          "published": 1798376276
+          "published": 1798379079
         }
       },
       "versions": [
         {
-          "version": "0.1.6",
-          "publishTimestamp": 1798376276,
+          "version": "0.1.7",
+          "publishTimestamp": 1798379079,
           "source": {
             "type": "npm"
           },
@@ -85,7 +85,7 @@
           }
         }
       ],
-      "defaultVersion": "0.1.6"
+      "defaultVersion": "0.1.7"
     }
   ]
 }

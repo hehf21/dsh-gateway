@@ -77,7 +77,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install-local.ps1 -Mode sw
 | `upstreamToken` | client | 远端网关令牌 |
 | `insecureTls` | 都要 | `true` 时接受自签证书（`https` 上游） |
 | `forwardAll` | client / switchable | `true` 时整站转发（index/assets/plugins/api 全走上游）。只在两端核心包同一版本线时用；本机独有插件会 404。默认 `false`，只有 `/api` 与「不在本机清单里的 bundle rev」转上游 |
-| `autoReloadEpoch` | server | 默认 `true`；页面代次守望开关，`false` 时回到人工强刷 |
+| `autoReloadEpoch` | server / switchable | 默认 `true`；页面代次守望开关。`switchable` 也会注入守望脚本（`client` 模式不注入），`false` 时两种模式都不注入、回到人工强刷 |
 
 ## 界面里切换（`mode: switchable`，推荐）
 
@@ -144,6 +144,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\launch.ps1 -Mode statu
 - **switchable 控制面补齐**：`/_gateway/info`（下游可把 switchable 实例当上游探活，返回 `dsh`/`plugin`/`mode`）与 `/_gateway/probe`（README 排错条一直让你打开它，以前只有 client 模式有）。
 - **面板保存配置改为合并写**：`POST /_gateway/config` 只改 `mode/upstream/upstreamToken/insecureTls/upstreamAuthorization`，不再整份重写 `config.json`；`forwardAll`、`listenHost`、`listenPort`、`autoReloadEpoch` 等非面板字段保留，`insecureTls` 取消勾选 / 反代认证清空时会删掉对应键。
 - 0.1.5 的 PDF polyfill（Map/Set upsert + `Uint8Array` toHex/toBase64/fromHex/fromBase64）原样保留；0.1.6 起 `/_gateway/info` 多一个 `plugin` 字段报插件版本，拿它可直接确认线上热更到了哪一版。
+- **0.1.7（2026-12-27）防刷新循环**：客户端开启网关后若页面代次比对持续失配，原守望脚本会每次探测到不一致就 `location.reload()`，形成无限刷新。现在：
+  - 连续两次探测失配才算真换代（单次缓存过期/瞬时抖动不再触发）；
+  - 同一标签页 60 秒内最多自动刷新 2 次（预算记在 `sessionStorage['dsh-gateway-epoch-reloads']`，跨 reload 生效）；
+  - 预算用尽后自动刷新熔断、停止轮询，控制台打 `auto reload paused to avoid a loop`（带 page/host 两个 rev），页面保持可用；
+  - `switchable` 也支持 `autoReloadEpoch: false` 一键关掉守望脚本（之前只有 server 模式认这个字段）。
 
 ## 页面代次守望（`autoReloadEpoch`，2026-12-13）
 
@@ -167,14 +172,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\launch.ps1 -Mode statu
     mode: server
     listenHost: '10.0.0.2'
     listenPort: 8445
-    autoReloadEpoch: true   # 默认 true；只在 mode: server 时注入
+   autoReloadEpoch: true   # 默认 true；server 与 switchable 都注入，client 模式不注入
 ```
 
 - 端点返回 `{ epoch, pid, port }`，结果缓存 8 秒；上游回 401（宿主重启过）时会丢弃旧 cookie
   重铸一次再探。
 - 抽不到 `__DSH_BOOT__.rev` 时端点返回 `{ epoch: null }`，脚本什么也不做——宁可不动，
   也不拿整页内容的哈希当代次（外壳里有每次请求都变的令牌，那样会一直误判成换代）。
-- 关掉守望：`autoReloadEpoch: false`，行为回到从前（换代后要人工强刷）。
+- 关掉守望：`autoReloadEpoch: false`（server / switchable 都认），行为回到从前（换代后要人工强刷）。
+- 0.1.7 起内置熔断：连续两次失配才重载，每标签 60 秒最多 2 次；持续失配时停掉自动重载并在控制台留 `auto reload paused to avoid a loop`，不再把界面刷到不可用。客户端遇到刷新循环时，按 F12/远程调试看这条告警里的 `page`/`host` 两个 rev，或先把 `autoReloadEpoch` 设为 `false` 止血。
 
 自测脚本：`04_开发与运维\DSH与插件\gateway-epoch-verify.mjs`（核对页面 rev 与端点上报是否一致）、
 `gateway-epoch-reload-test.mjs`（把文档伪装成旧代，验证真的会整页重载）。
@@ -274,7 +280,7 @@ node --test test/proxy.test.mjs test/pill.test.mjs test/rc4-contract.test.mjs
 
 ## 已知限制
 
-- 在 DSH 0.3.0-rc.1、0.3.0-rc.4、0.4.0-alpha.1 与 0.4.0-rc.1 上都验证过（`engines.dsh` 声明 `>=0.3.0-rc.1 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`；`WebServer.server` 是私有字段，靠运行时属性访问并结构扫描兜底，DSH 改名后插件会明确报 `cannot locate the local HTTP server`，不会静默半残）。0.3 / 0.4 的令牌入口都是 `webserver/entry-url` 事件的 `{label,url,open}` 条目，插件两条路径都试。0.4.0-alpha.1 实测：8445 监听、`/_gateway/info` 报 `dsh:0.4.0-alpha.1`、`/api/settings/describe` 经网关转发 200、外壳含 pill 与 epoch 注入、侧栏 `dsh-gateway` 槽位 active。0.4.0-rc.1 / 插件 0.1.6 实测：`/_gateway/info` 无令牌 401、`x-dsh-gateway-token` 200（`dsh:0.4.0-rc.1`,`plugin:0.1.6`）、Bearer 401；`/plugins/??dsh-gateway/client.js&rev=<boot 里的真 rev>` 200 且含 polyfill，错 rev 404；`POST /api/settings/describe` 经网关 200、无令牌 401。
+- 在 DSH 0.3.0-rc.1、0.3.0-rc.4、0.4.0-alpha.1 与 0.4.0-rc.1 上都验证过（`engines.dsh` 声明 `>=0.3.0-rc.1 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`；`WebServer.server` 是私有字段，靠运行时属性访问并结构扫描兜底，DSH 改名后插件会明确报 `cannot locate the local HTTP server`，不会静默半残）。0.3 / 0.4 的令牌入口都是 `webserver/entry-url` 事件的 `{label,url,open}` 条目，插件两条路径都试。0.4.0-alpha.1 实测：8445 监听、`/_gateway/info` 报 `dsh:0.4.0-alpha.1`、`/api/settings/describe` 经网关转发 200、外壳含 pill 与 epoch 注入、侧栏 `dsh-gateway` 槽位 active。0.4.0-rc.1 / 插件 0.1.7 实测（同一宿主 pid 内 disable→enable 热重载）：`/_gateway/info` 无令牌 401、`x-dsh-gateway-token` 200（`dsh:0.4.0-rc.1`,`plugin:0.1.7`）、Bearer 401；根页面 200 且注入含 `auto reload paused to avoid a loop` 熔断逻辑；`/plugins/??dsh-gateway-relay/client.js&rev=<boot 里的真 rev>` 200 且含 polyfill，错 rev 404；`POST /api/settings/describe` 经网关 200、无令牌 401。
 - 设备令牌可以生成/撤销（`devices.json`），但信任模型仍是“持有任一令牌即全权”：没有按设备分级权限。要多人多设备分权，换 `ds-harness-remote` 那套账号体系更合适。
 - 客户端模式下本机 DSH 仍在跑（空转），本机的插件（QQ 机器人、记忆等）也会启动；不想跑就在客户端那台机器上停用它们。
 

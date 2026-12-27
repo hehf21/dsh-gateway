@@ -1,4 +1,4 @@
-# dsh-gateway-relay 安装说明（v0.1.6）
+# dsh-gateway-relay 安装说明（v0.1.7）
 
 用一台电脑的 DeepSeek Harness 喂另一台电脑的 DSH 桌面端：主机开令牌门禁的网关口，客户端把 `/api` 与 WebSocket 转发到主机；也支持 `switchable` 在同一台机器上来回切。完整用法、配置字段与排错见 `README.md`。
 
@@ -51,7 +51,7 @@
 ## 验证
 
 - 主机令牌：首次以 `server` 模式启动后生成在 `~/.dsh/dsh-gateway/token.txt`。
-- 主机自检：`curl -H "x-dsh-gateway-token: <令牌>" http://<主机地址>:8445/_gateway/info` 返回 `{"ok":true,...,"plugin":"0.1.6"}` 即通；无令牌 / Bearer 应为 401。
+- 主机自检：`curl -H "x-dsh-gateway-token: <令牌>" http://<主机地址>:8445/_gateway/info` 返回 `{"ok":true,...,"plugin":"0.1.7"}` 即通；无令牌 / Bearer 应为 401。
 - 客户端：侧栏底部出现「网关」入口，点开面板；切到「网关」后显示毫秒延迟。连不上时打开 `http://127.0.0.1:<本机端口>/_gateway/probe`（端口见 DSH 日志 `dsh-gateway: client mode` 那行）。
 - 已经白屏：设环境变量 `DSH_GATEWAY_FORCE_LOCAL=1` 重启 DSH，强制按本机模式启动救回界面，再核对两端版本。
 
