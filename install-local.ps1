@@ -19,20 +19,20 @@ $pkg = Join-Path $src 'package.json'
 if (-not (Test-Path $pkg) -or -not (Test-Path (Join-Path $src 'index.js'))) {
   throw 'Run this script inside the extracted dsh-gateway folder (index.js not found here).'
 }
-if ((Get-Content $pkg -Raw -Encoding UTF8) -notmatch '"name"\s*:\s*"dsh-gateway"') {
-  throw 'package.json in this folder is not named dsh-gateway; aborting.'
+if ((Get-Content $pkg -Raw -Encoding UTF8) -notmatch '"name"\s*:\s*"dsh-gateway-relay"') {
+  throw 'package.json in this folder is not named dsh-gateway-relay; aborting.'
 }
 if (($Mode -eq 'client' -or $Mode -eq 'switchable') -and $Upstream -eq '') {
   throw "-Mode $Mode requires -Upstream, e.g. http://10.0.0.2:8445"
 }
 
 # --- copy plugin files to a stable install dir ------------------------------
-$dst = Join-Path $env:USERPROFILE '.dsh\local-plugins\dsh-gateway'
+$dst = Join-Path $env:USERPROFILE '.dsh\local-plugins\dsh-gateway-relay'
 New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
 if (Test-Path $dst) {
   $oldPkg = Join-Path $dst 'package.json'
-  if (-not (Test-Path $oldPkg) -or ((Get-Content $oldPkg -Raw -Encoding UTF8) -notmatch '"name"\s*:\s*"dsh-gateway"')) {
-    throw "Target exists but is not a dsh-gateway install, refusing to overwrite: $dst"
+  if (-not (Test-Path $oldPkg) -or ((Get-Content $oldPkg -Raw -Encoding UTF8) -notmatch '"name"\s*:\s*"dsh-gateway-relay"')) {
+    throw "Target exists but is not a dsh-gateway-relay install, refusing to overwrite: $dst"
   }
   Remove-Item $dst -Recurse -Force
 }

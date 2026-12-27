@@ -175,16 +175,19 @@ test('rc4 合同：路由注册形状 + entry-url 对象条目铸 cookie + 注�
     assert.equal(route.kind, 'prefix')
     assert.equal(route.auth, 'required')
 
-    // 2) 注入行形状：script/body，server 模式下另有 epoch 守望一行。
+    // 2) 注入行形状：script/body。0.1.5 起第一行是 pdf polyfill——它必须最早执行，
+    //    抢在任何懒加载 chunk 之前补上 Map/Set 的 upsert 与 Uint8Array 的 toHex/toBase64，
+    //    其后才是胶囊行与 epoch 守望。顺序写死成断言，谁再插队就会红。
     const table = []
     ctx.emitInject(table)
-    assert.ok(table.length >= 2, 'server mode injects pill + epoch rows')
+    assert.equal(table.length, 3, 'server mode injects polyfill + pill + epoch rows')
     for (const row of table) {
       assert.equal(row.kind, 'script')
       assert.equal(row.placement, 'body')
       assert.equal(typeof row.text, 'string')
     }
-    assert.match(table[0].text, /__DSH_GATEWAY_OPEN__/)
+    assert.match(table[0].text, /__DSH_UPSERT_POLYFILL__/, 'polyfill must be injected first')
+    assert.match(table[1].text, /__DSH_GATEWAY_OPEN__/, 'pill row follows the polyfill')
     assert.ok(table.some((row) => row.text.includes('/_gateway/epoch')), 'epoch watcher row present')
 
     // 3) entry-url 对象条目 → 启动令牌 → 铸出 dsh-auth cookie 带给上游。
@@ -226,10 +229,11 @@ test('rc4 合同：switchable 的 ping 返回远端 DSH 版本', async () => {
 
     const table = []
     ctx.emitInject(table)
-    assert.equal(table.length, 2)
+    assert.equal(table.length, 3, 'switchable injects polyfill + pill + epoch rows')
     assert.equal(table[0].kind, 'script')
     assert.equal(table[0].placement, 'body')
-    assert.match(table[1].text, /_gateway\/epoch/)
+    assert.match(table[0].text, /__DSH_UPSERT_POLYFILL__/, 'polyfill leads in switchable too')
+    assert.match(table[2].text, /_gateway\/epoch/)
 
     const ping = fakeResponse()
     route.handler(fakeRequest('GET', '/_gateway/ping'), ping)

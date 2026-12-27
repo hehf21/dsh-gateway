@@ -395,14 +395,16 @@ test('switchable 模式：注入胶囊、控制面、运行时来回切', async 
   try {
     apply(ctx, { mode: 'switchable', serveLocal: false, upstream: `http://127.0.0.1:${upstream.port}`, upstreamToken: 'tok' })
 
-    // 注入行：桌面端启动时会把这一行塞进 boot 载荷。
+    // 注入行：桌面端启动时会把这几行塞进 boot 载荷。
+    // 0.1.5 起第一行是 pdf polyfill，必须排在胶囊之前才能赶在懒加载 chunk 前生效。
     const table = []
     ctx.emitInject(table)
-    assert.equal(table.length, 2)
+    assert.equal(table.length, 3)
     assert.equal(table[0].kind, 'script')
-    assert.match(table[0].text, /_gateway\/switch/)
-    assert.match(table[0].text, /本机/)
-    assert.match(table[1].text, /_gateway\/epoch/)
+    assert.match(table[0].text, /__DSH_UPSERT_POLYFILL__/, 'polyfill injected first')
+    assert.match(table[1].text, /_gateway\/switch/)
+    assert.match(table[1].text, /本机/)
+    assert.match(table[2].text, /_gateway\/epoch/)
 
     // 默认是本机模式：本机服务照常应答。
     assert.equal((await request(local.port, '/api/probe')).body, 'local /api/probe')

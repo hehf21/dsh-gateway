@@ -2,6 +2,6 @@
 # 默认 mode=off，装上不生效；要启用就在 profile 的 cordis.patch.yml 里覆盖 config。
 - insert:
     - id: gateway
-      name: dsh-gateway
+      name: dsh-gateway-relay
       config:
         mode: off

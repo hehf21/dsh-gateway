@@ -1,0 +1,91 @@
+{
+  "format": 1,
+  "title": {
+    "en": "hehf21 DSH plugins",
+    "zh": "hehf21 的 DSH 插件"
+  },
+  "description": {
+    "en": "Self-hosted market index for dsh-gateway-relay.",
+    "zh": "dsh-gateway-relay 的自托管插件市场索引。"
+  },
+  "metadata": {
+    "categories": {
+      "integration": {
+        "title": {
+          "en": "Remote & communication",
+          "zh": "远程与通信"
+        }
+      }
+    },
+    "labels": {
+      "zh": {
+        "title": {
+          "en": "Chinese ready",
+          "zh": "中文本地化"
+        }
+      },
+      "new": {
+        "title": {
+          "en": "New",
+          "zh": "新上架"
+        }
+      }
+    },
+    "sortKeys": {
+      "published": {
+        "title": {
+          "en": "Published",
+          "zh": "发布时间"
+        },
+        "order": "desc"
+      }
+    }
+  },
+  "plugins": [
+    {
+      "name": "dsh-gateway-relay",
+      "title": {
+        "en": "DSH Remote Gateway Relay",
+        "zh": "DSH 远程网关"
+      },
+      "description": {
+        "en": "Use one computer's DeepSeek Harness from another computer's DSH desktop: a token-gated gateway plus a switchable client forwarder.",
+        "zh": "用一台电脑的 DeepSeek Harness 喂另一台电脑的 DSH 桌面端：令牌门禁的网关 + 可切换的客户端转发（也支持 WireGuard / 同局域网）。"
+      },
+      "author": "hehf21",
+      "homepage": "https://github.com/hehf21/dsh-gateway#readme",
+      "repository": {
+        "url": "https://github.com/hehf21/dsh-gateway"
+      },
+      "metadata": {
+        "category": "integration",
+        "keywords": [
+          "gateway",
+          "remote",
+          "wireguard",
+          "relay"
+        ],
+        "labels": [
+          "zh",
+          "new"
+        ],
+        "sortKeys": {
+          "published": 1798376276
+        }
+      },
+      "versions": [
+        {
+          "version": "0.1.6",
+          "publishTimestamp": 1798376276,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.1 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0"
+          }
+        }
+      ],
+      "defaultVersion": "0.1.6"
+    }
+  ]
+}

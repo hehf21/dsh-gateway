@@ -6,8 +6,77 @@
  * 面板由注入脚本渲染（可拖可缩放），这里只做原生入口。
  */
 window.__ModuleLoader__.load({
-  id: 'dsh-gateway',
+  // 模块 id 必须等于 npm 包名（scoped 包也一样），DSH 按包名挂载浏览器半边。
+  id: 'dsh-gateway-relay',
   factory(require) {
+    // [pdf-polyfill-20261226] 与 lib/pill.js 的 POLYFILL_SCRIPT 同源同构：
+    // DSH 0.4.0-alpha.2 的 documentpreview 用 pdfjs-dist 6.3.289，其 EventBus.on
+    // 调 Map.prototype.getOrInsertComputed——Chromium（含桌面端 Electron 与 Edge 141）
+    // 尚未实现该方法，PDF 预览槽位直接崩 TypeError；Markdown 不走 pdf.js 所以正常。
+    // 本插件 immediately 加载，早于任何懒加载 chunk，这里兜底补上。
+    // [fix-20261226] 外层条件原先写成 `typeof Map.prototype.getOrInsertComputed !== 'function'`，
+    // 等于把下面 Uint8Array 的 toHex/toBase64/fromHex/fromBase64 一起关进了 Map 的条件里：
+    // 只要某版 Chromium 先实现了 getOrInsertComputed 而 toHex 仍缺，这四项就被连带跳过，
+    // pdf.js 算文档指纹时照样崩，而且只在 client.js 这条路上崩、注入脚本那条路正常，
+    // 两份「同源」副本行为悄悄分叉。改成与 pill.js 一致的幂等标记当外层闸门，
+    // 每个方法各自用 typeof 独立判定（def() 内部本就有「存在即跳」的保护）。
+    if (!globalThis.__DSH_UPSERT_POLYFILL__) {
+      globalThis.__DSH_UPSERT_POLYFILL__ = true
+      const def = (proto, name, value) => {
+        if (typeof proto[name] === 'function') return
+        try { Object.defineProperty(proto, name, { configurable: true, writable: true, value }) } catch (e) { /* 冻结原型 */ }
+      }
+      def(Map.prototype, 'getOrInsertComputed', function (key, createFn) {
+        if (typeof createFn !== 'function') throw new TypeError('createFn must be callable')
+        if (!this.has(key)) this.set(key, createFn(key, this))
+        return this.get(key)
+      })
+      def(Map.prototype, 'getOrInsert', function (key, value) {
+        if (!this.has(key)) this.set(key, value)
+        return this.get(key)
+      })
+      def(Set.prototype, 'getOrInsertComputed', function (key, createFn) {
+        if (typeof createFn !== 'function') throw new TypeError('createFn must be callable')
+        if (this.has(key)) return key
+        const value = createFn(key, this)
+        this.add(value)
+        return value
+      })
+      def(Set.prototype, 'getOrInsert', function (key, value) {
+        if (this.has(key)) return key
+        this.add(value)
+        return value
+      })
+      // 同族提案：pdf.js 6 算文档指纹时对 Uint8Array 调 toHex/toBase64（Chromium 未实现）。
+      if (typeof Uint8Array.prototype.toHex !== 'function') {
+        try { Object.defineProperty(Uint8Array.prototype, 'toHex', { configurable: true, writable: true, value: function () {
+          let out = ''
+          for (let i = 0; i < this.length; i++) out += (this[i] < 16 ? '0' : '') + this[i].toString(16)
+          return out
+        } }) } catch (e) { /* 冻结原型 */ }
+      }
+      if (typeof Uint8Array.prototype.toBase64 !== 'function') {
+        try { Object.defineProperty(Uint8Array.prototype, 'toBase64', { configurable: true, writable: true, value: function () {
+          let bin = ''
+          for (let i = 0; i < this.length; i++) bin += String.fromCharCode(this[i])
+          return btoa(bin)
+        } }) } catch (e) { /* 冻结原型 */ }
+      }
+      if (typeof Uint8Array.fromHex !== 'function') {
+        try { Object.defineProperty(Uint8Array, 'fromHex', { configurable: true, writable: true, value: function (hex) {
+          const len = hex.length >> 1, arr = new Uint8Array(len)
+          for (let i = 0; i < len; i++) arr[i] = parseInt(hex.substr(i * 2, 2), 16)
+          return arr
+        } }) } catch (e) { /* 冻结构造器 */ }
+      }
+      if (typeof Uint8Array.fromBase64 !== 'function') {
+        try { Object.defineProperty(Uint8Array, 'fromBase64', { configurable: true, writable: true, value: function (b64) {
+          const bin = atob(b64), arr = new Uint8Array(bin.length)
+          for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i)
+          return arr
+        } }) } catch (e) { /* 冻结构造器 */ }
+      }
+    }
     const React = require('react')
     const h = React.createElement
 
